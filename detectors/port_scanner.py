@@ -6,6 +6,9 @@ connections = {}
 port_scan_threshold = 10
 port_scan_time_window = 30 #seconds
 
+last_alerts = {}
+alert_cooldown = 60 #seconds
+
 def detect_port_scan(packet):
     
     if not packet.haslayer(IP) or not packet.haslayer(TCP):
@@ -33,8 +36,14 @@ def detect_port_scan(packet):
         ports[destination_port] = timestamp
 
         if len(ports) >= port_scan_threshold:
-            print(f"Potential port scan detected from {source_ip} to {destination_ip} on ports: {list(ports.keys())}")
-            print(f"Time window: {datetime.fromtimestamp(min(ports.values()))} to {datetime.fromtimestamp(max(ports.values()))}")
-            print(f"Number of ports scanned: {len(ports)}")
-            print(f"Ports: {list(ports.keys())}")
-            print(f"First detected at: {datetime.fromtimestamp(min(ports.values()))}, Last detected at: {datetime.fromtimestamp(max(ports.values()))}")
+            last_alert_time = last_alerts.get(connection_key, float('-inf'))
+
+            if timestamp - last_alert_time >= alert_cooldown:
+                
+                print(f"Potential port scan detected from {source_ip} to {destination_ip} on ports: {list(ports.keys())}")
+                print(f"Time window: {datetime.fromtimestamp(min(ports.values()))} to {datetime.fromtimestamp(max(ports.values()))}")
+                print(f"Number of ports scanned: {len(ports)}")
+                print(f"Ports: {list(ports.keys())}")
+                print(f"First detected at: {datetime.fromtimestamp(min(ports.values()))}, Last detected at: {datetime.fromtimestamp(max(ports.values()))}")
+
+                last_alerts[connection_key] = timestamp
