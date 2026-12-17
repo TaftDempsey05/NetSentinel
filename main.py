@@ -4,12 +4,14 @@ from scapy.layers.http import HTTPRequest, HTTPResponse
 from datetime import datetime
 from detectors.port_scanner import detect_port_scan
 from detectors.syn_flood import detect_syn_flood
+from detectors.arp_spoofing import detect_arp_spoofing
 
 #Scan for networking protocols and report back the results.
 def analyze_packet(packet):
 
     detect_port_scan(packet)
     detect_syn_flood(packet)
+    detect_arp_spoofing(packet)
 
     if packet.haslayer(IP):
         ip_layer = packet.getlayer(IP)
