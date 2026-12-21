@@ -6,6 +6,7 @@ from detectors.port_scanner import detect_port_scan
 from detectors.syn_flood import detect_syn_flood
 from detectors.arp_spoofing import detect_arp_spoofing
 from detectors.icmp_flood import detect_icmp_flood
+from detectors.dns_anomaly import detect_dns_anomaly
 
 #Scan for networking protocols and report back the results.
 def analyze_packet(packet):
@@ -14,6 +15,7 @@ def analyze_packet(packet):
     detect_syn_flood(packet)
     detect_arp_spoofing(packet)
     detect_icmp_flood(packet)
+    detect_dns_anomaly(packet)
 
     if packet.haslayer(IP):
         ip_layer = packet.getlayer(IP)
