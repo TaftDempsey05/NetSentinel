@@ -1,5 +1,6 @@
 from scapy.all import IP, ICMP
 from datetime import datetime
+from engine.alerts import generate_alert
 
 icmp_connections = {}
 
@@ -46,13 +47,22 @@ def detect_icmp_flood(packet):
                     src for src, _ in icmp_connections[destination_ip]
                 }
 
-                print(f"Potential ICMP flood detected. Destination IP: {destination_ip} from sources: {unique_sources}")
+                source_ips = ", ".join(sorted(unique_sources))
 
-                print(f"Time Window: {datetime.fromtimestamp(min(t[1] for t in icmp_connections[destination_ip]))} to {datetime.fromtimestamp(max(t[1] for t in icmp_connections[destination_ip]))}")
-
-                print("Severity: High")
-
-                print(f"Number of ICMP Echo Requests: {len(icmp_connections[destination_ip])}")
+                generate_alert(
+                    alert_type="ICMP Flood",
+                    severity="High",
+                    source_ip=source_ips,
+                    destination_ip=destination_ip,
+                    description=(
+                        f"Potential ICMP Flood detected. "
+                        f"Number of ICMP Echo Requests: "
+                        f"{len(icmp_connections[destination_ip])}. "
+                        f"Time Window: {icmp_flood_time_window} seconds. "
+                        f"Number of unique sources: {len(unique_sources)}."
+                    ),
+                    timestamp=timestamp
+                )
 
                 icmp_flood_alerts[destination_ip] = timestamp
 

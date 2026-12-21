@@ -1,12 +1,17 @@
+
 from scapy.all import IP, TCP
 from contextlib import redirect_stdout
 from io import StringIO
+from engine.alerts import get_alerts, clear_alerts
 from detectors.syn_flood import (
     detect_syn_flood,
+    cleanup_syn_connections,
     syn_connections,
-    syn_flood_alerts,
-    cleanup_syn_connections
+    syn_flood_alerts
 )
+
+SOURCE = "192.168.1.10"
+DESTINATION = "192.168.1.100"
 
 
 def simulate_packet(source_ip, destination_ip, destination_port, flags, timestamp):
@@ -21,345 +26,210 @@ def simulate_packet(source_ip, destination_ip, destination_port, flags, timestam
 
     packet.time = timestamp
 
-    detect_syn_flood(packet)
+    with redirect_stdout(StringIO()):
+        detect_syn_flood(packet)
 
 
 def reset_detector():
+
     syn_connections.clear()
     syn_flood_alerts.clear()
+    clear_alerts()
 
 
 def test_syn_flood():
 
     reset_detector()
 
-    print("\nTest 1: SYN Flood Detection")
+    for i in range(100):
+        simulate_packet(
+            SOURCE, DESTINATION, 443 + i, "S", 1000.0 + i * 0.05
+        )
 
-    output = StringIO()
+    alerts = get_alerts()
 
-    with redirect_stdout(output):
+    assert len(alerts) == 1
+    assert alerts[0]["alert_type"] == "SYN Flood"
+    assert alerts[0]["severity"] == "High"
+    assert alerts[0]["source_ip"] == SOURCE
+    assert alerts[0]["destination_ip"] == DESTINATION
 
-        for i in range(100):
+    assert len(syn_connections[DESTINATION]) == 100
 
-            simulate_packet(
-                source_ip="192.168.1.100",
-                destination_ip="192.168.1.200",
-                destination_port=443 + i,
-                flags="S",
-                timestamp=1000.0 + i * 0.05
-            )
-
-    alert_count = output.getvalue().count(
-        "Potential SYN flood detected"
-    )
-
-    assert alert_count == 1
-
-    assert len(syn_connections["192.168.1.200"]) == 100
-
-    print("Test 1 passed!")
+    print("Test 1 passed: SYN flood detection")
 
 
 def test_below_threshold():
 
     reset_detector()
 
-    print("\nTest 2: Below Threshold")
+    for i in range(99):
+        simulate_packet(
+            SOURCE, DESTINATION, 443, "S", 1000.0 + i * 0.05
+        )
 
-    output = StringIO()
+    assert len(get_alerts()) == 0
+    assert len(syn_connections[DESTINATION]) == 99
+    assert len(syn_flood_alerts) == 0
 
-    with redirect_stdout(output):
-
-        for i in range(99):
-
-            simulate_packet(
-                source_ip="192.168.1.100",
-                destination_ip="192.168.1.200",
-                destination_port=443,
-                flags="S",
-                timestamp=1000.0 + i * 0.05
-            )
-
-    alert_count = output.getvalue().count(
-        "Potential SYN flood detected"
-    )
-
-    assert alert_count == 0
-
-    print("Test 2 passed!")
+    print("Test 2 passed: Below threshold")
 
 
 def test_syn_ack():
 
     reset_detector()
 
-    print("\nTest 3: SYN-ACK Packets")
+    for i in range(100):
+        simulate_packet(
+            SOURCE, DESTINATION, 443 + i, "SA", 1000.0 + i * 0.05
+        )
 
-    output = StringIO()
-
-    with redirect_stdout(output):
-
-        for i in range(100):
-
-            simulate_packet(
-                source_ip="192.168.1.100",
-                destination_ip="192.168.1.200",
-                destination_port=443 + i,
-                flags="SA",
-                timestamp=1000.0 + i * 0.05
-            )
-
-    alert_count = output.getvalue().count(
-        "Potential SYN flood detected"
-    )
-
-    assert alert_count == 0
-
+    assert len(get_alerts()) == 0
     assert len(syn_connections) == 0
+    assert len(syn_flood_alerts) == 0
 
-    print("Test 3 passed!")
-
-
-def slow_test_syn_flood():
-
-    reset_detector()
-
-    print("\nTest 4: Slow SYN Flood Detection")
-
-    output = StringIO()
-
-    with redirect_stdout(output):
-
-        for i in range(100):
-
-            simulate_packet(
-                source_ip="192.168.1.100",
-                destination_ip="192.168.1.200",
-                destination_port=443 + i,
-                flags="S",
-                timestamp=1000.0 + i * 0.6
-            )
-
-    alert_count = output.getvalue().count(
-        "Potential SYN flood detected"
-    )
-
-    assert alert_count == 0
-
-    print("Test 4 passed!")
+    print("Test 3 passed: SYN-ACK packets")
 
 
-def repeated_destination_port_test():
+def test_slow_syn_traffic():
 
     reset_detector()
 
-    print("\nTest 5: Repeated Destination Port")
+    for i in range(100):
+        simulate_packet(
+            SOURCE, DESTINATION, 443 + i, "S", 1000.0 + i * 0.6
+        )
 
-    output = StringIO()
+    assert len(get_alerts()) == 0
+    assert len(syn_connections[DESTINATION]) == 17
+    assert len(syn_flood_alerts) == 0
 
-    with redirect_stdout(output):
-
-        for i in range(100):
-
-            simulate_packet(
-                source_ip="192.168.1.100",
-                destination_ip="192.168.1.200",
-                destination_port=443,
-                flags="S",
-                timestamp=1000.0 + i * 0.05
-            )
-
-    alert_count = output.getvalue().count(
-        "Potential SYN flood detected"
-    )
-
-    assert alert_count == 1
-
-    assert len(syn_connections["192.168.1.200"]) == 100
-
-    print("Test 5 passed!")
+    print("Test 4 passed: Slow SYN traffic")
 
 
-def multiple_destinations_test():
+def test_repeated_destination_port():
 
     reset_detector()
 
-    print("\nTest 6: Multiple Destination IPs")
+    for i in range(100):
+        simulate_packet(
+            SOURCE, DESTINATION, 443, "S", 1000.0 + i * 0.05
+        )
 
-    output = StringIO()
+    assert len(get_alerts()) == 1
+    assert len(syn_connections[DESTINATION]) == 100
 
-    with redirect_stdout(output):
+    print("Test 5 passed: Repeated destination port")
 
-        destinations = ["192.168.1.200", "192.168.1.201"]
 
+def test_multiple_destinations():
+
+    reset_detector()
+
+    destinations = [DESTINATION, "192.168.1.200"]
+
+    for i in range(50):
         for destination in destinations:
+            simulate_packet(
+                SOURCE, destination, 443, "S", 1000.0 + i * 0.05
+            )
 
-            for i in range(50):
-
-                simulate_packet(
-                    source_ip="192.168.1.100",
-                    destination_ip=destination,
-                    destination_port=443 + i,
-                    flags="S",
-                    timestamp=1000.0
-                )
-
-    alert_count = output.getvalue().count(
-        "Potential SYN flood detected"
-    )
-
-    assert alert_count == 0, "Separate destinations should be tracked independently."
+    assert len(get_alerts()) == 0
+    assert len(syn_connections) == 2
+    assert len(syn_flood_alerts) == 0
 
     for destination in destinations:
-
         assert len(syn_connections[destination]) == 50
 
-    print("Test 6 passed!")
+    print("Test 6 passed: Multiple destinations")
 
 
-def alert_cooldown_test():
-
-    reset_detector()
-
-    print("\nTest 7: Alert Cooldown")
-
-    output = StringIO()
-
-    with redirect_stdout(output):
-
-        for i in range(200):
-
-            simulate_packet(
-                source_ip="192.168.1.100",
-                destination_ip="192.168.1.200",
-                destination_port=443,
-                flags="S",
-                timestamp=1000.0 + i * 0.04
-            )
-
-    alert_count = output.getvalue().count(
-        "Potential SYN flood detected"
-    )
-
-    assert alert_count == 1, "Alert should only be triggered once due to cooldown."
-
-    print("Test 7 passed!")
-
-
-def expired_connection_cleanup_test():
+def test_alert_cooldown():
 
     reset_detector()
 
-    print("\nTest 8: Expired Cooldown")
+    for i in range(200):
+        simulate_packet(
+            SOURCE, DESTINATION, 443, "S", 1000.0 + i * 0.04
+        )
 
-    output = StringIO()
+    assert len(get_alerts()) == 1
+    assert len(syn_connections[DESTINATION]) == 200
 
-    with redirect_stdout(output):
+    assert syn_flood_alerts[DESTINATION] == 1000.0 + 99 * 0.04
 
-        for timestamp in [1000.0, 1065.0]:
-
-            for port in range(443, 543):
-
-                simulate_packet(
-                    source_ip="192.168.1.100",
-                    destination_ip="192.168.1.200",
-                    destination_port=port,
-                    flags="S",
-                    timestamp=timestamp
-                )
-
-    alert_count = output.getvalue().count(
-        "Potential SYN flood detected"
-    )
-
-    assert alert_count == 2, "Alert should be triggered twice for two separate bursts."
-
-    print("Test 8 passed!")
+    print("Test 7 passed: Alert cooldown")
 
 
-def inactive_destination_cleanup_test():
+def test_expired_cooldown():
 
     reset_detector()
 
-    print("\nTest 9: Inactive Destination Cleanup")
-
-    output = StringIO()
-
-    with redirect_stdout(output):
-
+    for start_time in [1000.0, 1065.0]:
         for i in range(100):
-
             simulate_packet(
-                source_ip="192.168.1.100",
-                destination_ip="192.168.1.200",
-                destination_port=443 + i,
-                flags="S",
-                timestamp=1000.0 + i * 0.05
+                SOURCE, DESTINATION, 443, "S", start_time + i * 0.05
             )
 
-    alert_count = output.getvalue().count(
-        "Potential SYN flood detected"
-    )
+    assert len(get_alerts()) == 2
+    assert len(syn_connections[DESTINATION]) == 100
 
-    assert alert_count == 1
+    assert syn_flood_alerts[DESTINATION] == 1065.0 + 99 * 0.05
 
+    print("Test 8 passed: Expired cooldown")
+
+
+def test_inactive_connections():
+
+    reset_detector()
+
+    for i in range(100):
+        simulate_packet(
+            SOURCE, DESTINATION, 443 + i, "S", 1000.0 + i * 0.05
+        )
+
+    assert len(get_alerts()) == 1
     assert len(syn_connections) == 1
     assert len(syn_flood_alerts) == 1
 
-    # Remove expired SYN packet records
     cleanup_syn_connections(1020.0)
 
     assert len(syn_connections) == 0
     assert len(syn_flood_alerts) == 1
 
-    # Remove expired alert records
     cleanup_syn_connections(1070.0)
 
     assert len(syn_connections) == 0
     assert len(syn_flood_alerts) == 0
 
-    print("Test 9 passed!")
+    # Cleanup should not delete historical alerts.
+    assert len(get_alerts()) == 1
+
+    print("Test 9 passed: Inactive connection cleanup")
 
 
-def multiple_source_ips_test():
+def test_multiple_source_ips():
 
     reset_detector()
 
-    print("\nTest 10: Multiple Source IPs")
+    sources = [SOURCE, "192.168.1.20"]
 
-    output = StringIO()
+    for i in range(50):
+        for source in sources:
+            simulate_packet(
+                source, DESTINATION, 443, "S", 1000.0 + i * 0.05
+            )
 
-    with redirect_stdout(output):
-
-        sources = ["192.168.1.100", "192.168.1.101"]
-
-        for i in range(50):
-
-            for source in sources:
-
-                simulate_packet(
-                    source_ip=source,
-                    destination_ip="192.168.1.200",
-                    destination_port=443 + i,
-                    flags="S",
-                    timestamp=1000.0 + i * 0.05
-                )
-
-    alert_count = output.getvalue().count(
-        "Potential SYN flood detected"
-    )
-
-    assert alert_count == 1
+    assert len(get_alerts()) == 1
+    assert len(syn_connections[DESTINATION]) == 100
 
     unique_sources = {
-        src for src, _ in syn_connections["192.168.1.200"]
+        src for src, _ in syn_connections[DESTINATION]
     }
 
-    assert len(unique_sources) == 2
+    assert unique_sources == set(sources)
 
-    assert len(syn_connections["192.168.1.200"]) == 100
-
-    print("Test 10 passed!")
+    print("Test 10 passed: Multiple source IPs")
 
 
 if __name__ == "__main__":
@@ -367,12 +237,12 @@ if __name__ == "__main__":
     test_syn_flood()
     test_below_threshold()
     test_syn_ack()
-    slow_test_syn_flood()
-    repeated_destination_port_test()
-    multiple_destinations_test()
-    alert_cooldown_test()
-    expired_connection_cleanup_test()
-    inactive_destination_cleanup_test()
-    multiple_source_ips_test()
+    test_slow_syn_traffic()
+    test_repeated_destination_port()
+    test_multiple_destinations()
+    test_alert_cooldown()
+    test_expired_cooldown()
+    test_inactive_connections()
+    test_multiple_source_ips()
 
-    print("\nAll 10 tests passed!")
+    print("\nAll 10 SYN flood tests passed!")

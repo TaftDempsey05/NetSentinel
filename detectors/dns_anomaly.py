@@ -1,15 +1,19 @@
+
 from scapy.all import IP, DNS, DNSQR
-from datetime import datetime
+from engine.alerts import generate_alert
 
 dns_connections = {}
 
 dns_query_threshold = 50
+
 dns_query_time_window = 10
 
 dns_domain_length_threshold = 100
+
 dns_label_length_threshold = 50
 
 dns_alerts = {}
+
 dns_alert_cooldown = 60
 
 
@@ -25,16 +29,15 @@ def detect_dns_anomaly(packet):
 
     cleanup_dns_connections(timestamp)
 
-    # Ignore DNS responses
     if dns_qr != 0:
         return
 
-    # Decode the domain name
     domain_name = packet[DNSQR].qname.decode(
         "utf-8", errors="replace"
     ).rstrip(".")
 
     # Detect excessive domain length
+
     if len(domain_name) > dns_domain_length_threshold:
 
         alert_key = (source_ip, "domain_length")
@@ -45,11 +48,24 @@ def detect_dns_anomaly(packet):
 
         if timestamp - last_alert_time >= dns_alert_cooldown:
 
-            print(f"{domain_name} is suspicious because the the domain name is longer than 100.")
+            generate_alert(
+                alert_type="DNS Domain Length",
+                severity="Medium",
+                source_ip=source_ip,
+                destination_ip=destination_ip,
+                description=(
+                    f"{domain_name} is suspicious because "
+                    f"the domain name is longer than "
+                    f"{dns_domain_length_threshold} characters. "
+                    f"Domain length: {len(domain_name)}."
+                ),
+                timestamp=timestamp
+            )
 
             dns_alerts[alert_key] = timestamp
 
     # Detect excessive label length
+
     labels = domain_name.split(".")
 
     for label in labels:
@@ -64,14 +80,30 @@ def detect_dns_anomaly(packet):
 
             if timestamp - last_alert_time >= dns_alert_cooldown:
 
-                print(f"The label {label} in the name is longer than 50 and is marked suspicious.")
+                generate_alert(
+                    alert_type="DNS Label Length",
+                    severity="Medium",
+                    source_ip=source_ip,
+                    destination_ip=destination_ip,
+                    description=(
+                        f"The label {label} in the name "
+                        f"is longer than "
+                        f"{dns_label_length_threshold} characters "
+                        f"and is marked suspicious. "
+                        f"Label length: {len(label)}. "
+                        f"Domain: {domain_name}."
+                    ),
+                    timestamp=timestamp
+                )
 
                 dns_alerts[alert_key] = timestamp
 
             break
 
-    # Track DNS queries by source IP
+    # Track DNS queries
+
     if source_ip not in dns_connections:
+
         dns_connections[source_ip] = []
 
     dns_connections[source_ip].append(
@@ -79,6 +111,7 @@ def detect_dns_anomaly(packet):
     )
 
     # Detect excessive DNS query frequency
+
     if len(dns_connections[source_ip]) >= dns_query_threshold:
 
         alert_key = (source_ip, "query_frequency")
@@ -89,14 +122,26 @@ def detect_dns_anomaly(packet):
 
         if timestamp - last_alert_time >= dns_alert_cooldown:
 
-            print(f"{source_ip} is marked as suspicious because it is generating a lot of requests.")
+            generate_alert(
+                alert_type="DNS Query Frequency",
+                severity="Medium",
+                source_ip=source_ip,
+                destination_ip=destination_ip,
+                description=(
+                    f"{source_ip} is marked as suspicious "
+                    f"because it is generating a lot of requests. "
+                    f"Number of queries: "
+                    f"{len(dns_connections[source_ip])}. "
+                    f"Time window: {dns_query_time_window} seconds."
+                ),
+                timestamp=timestamp
+            )
 
             dns_alerts[alert_key] = timestamp
 
 
 def cleanup_dns_connections(timestamp):
 
-    # Remove DNS queries outside the time window
     for source_ip in list(dns_connections):
 
         dns_connections[source_ip] = [
@@ -104,12 +149,12 @@ def cleanup_dns_connections(timestamp):
             if timestamp - t[1] <= dns_query_time_window
         ]
 
-        # Remove empty connection entries
         if not dns_connections[source_ip]:
+
             del dns_connections[source_ip]
 
-    # Remove expired alert cooldowns
     for alert_key in list(dns_alerts):
 
         if timestamp - dns_alerts[alert_key] >= dns_alert_cooldown:
+
             del dns_alerts[alert_key]

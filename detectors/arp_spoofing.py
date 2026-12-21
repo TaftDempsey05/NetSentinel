@@ -1,5 +1,6 @@
 from scapy.all import ARP
 from datetime import datetime
+from engine.alerts import generate_alert
 
 arp_table = {}
 
@@ -34,8 +35,21 @@ def detect_arp_spoofing(packet):
         )
 
         if timestamp - last_alert_time >= arp_alert_cooldown:
-            print(f"Potential ARP spoofing detected! IP Address:{source_ip} Original Mac:{original_mac} Source Mac:{source_mac} Destination IP:{destination_ip} Severity: HIGH Detected at: {timestamp}")
+
+            generate_alert(
+                alert_type="ARP Spoofing",
+                severity="High",
+                source_ip=source_ip,
+                destination_ip=destination_ip,
+                description=(
+                    f"Potential ARP spoofing detected. "
+                    f"Original MAC: {original_mac}. "
+                    f"Conflicting MAC: {source_mac}."
+                ),
+                timestamp=timestamp
+            )
 
             arp_spoofing_alerts[source_ip] = timestamp
-            
 
+                
+        

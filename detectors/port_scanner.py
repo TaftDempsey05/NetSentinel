@@ -1,5 +1,6 @@
 from scapy.all import IP, TCP
 from datetime import datetime
+from engine.alerts import generate_alert
 
 connections = {}
 
@@ -52,11 +53,22 @@ def detect_port_scan(packet):
             last_alert_time = last_alerts.get(connection_key, float('-inf'))
 
             if timestamp - last_alert_time >= alert_cooldown:
-                
-                print(f"Potential port scan detected from {source_ip} to {destination_ip} on ports: {list(ports.keys())}")
-                print(f"Time window: {datetime.fromtimestamp(min(ports.values()))} to {datetime.fromtimestamp(max(ports.values()))}")
-                print(f"Number of ports scanned: {len(ports)}")
-                print(f"Ports: {list(ports.keys())}")
-                print(f"First detected at: {datetime.fromtimestamp(min(ports.values()))}, Last detected at: {datetime.fromtimestamp(max(ports.values()))}")
+
+                generate_alert(
+                    alert_type="Port Scan",
+                    severity="Medium",
+                    source_ip=source_ip,
+                    destination_ip=destination_ip,
+                    description=(
+                        f"Potential port scan detected on "
+                        f"{len(ports)} unique ports. "
+                        f"Ports: {list(ports.keys())}"
+                    ),
+                    timestamp=timestamp
+                )
 
                 last_alerts[connection_key] = timestamp
+
+
+                
+              

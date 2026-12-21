@@ -1,13 +1,17 @@
+
 from scapy.all import IP, TCP
-from datetime import datetime
+from engine.alerts import generate_alert
 
 syn_connections = {}
 
 syn_flood_threshold = 100
-syn_flood_time_window = 10 #seconds
+
+syn_flood_time_window = 10  # Seconds
 
 syn_flood_alerts = {}
-syn_flood_alert_cooldown = 60 #seconds
+
+syn_flood_alert_cooldown = 60  # Seconds
+
 
 def detect_syn_flood(packet):
 
@@ -18,36 +22,66 @@ def detect_syn_flood(packet):
     destination_ip = packet[IP].dst
     tcp_flags = packet[TCP].flags
     timestamp = float(packet.time)
-    destination_port = packet[TCP].dport
 
     cleanup_syn_connections(timestamp)
 
-    if tcp_flags & 0x02 and not (tcp_flags & 0x10): # Just SYN packets
+    if (tcp_flags & 0x02) and not (tcp_flags & 0x10):
 
         if destination_ip not in syn_connections:
+
             syn_connections[destination_ip] = []
 
-        syn_connections[destination_ip].append((source_ip, timestamp))
+        syn_connections[destination_ip].append(
+            (source_ip, timestamp)
+        )
 
         if len(syn_connections[destination_ip]) >= syn_flood_threshold:
-            last_alert_time = syn_flood_alerts.get(destination_ip, float('-inf'))
+
+            last_alert_time = syn_flood_alerts.get(
+                destination_ip, float("-inf")
+            )
 
             if timestamp - last_alert_time >= syn_flood_alert_cooldown:
-                print(f"Potential SYN flood detected on {destination_ip} from sources: {[src for src, _ in syn_connections[destination_ip]]}")
-                print(f"Time window: {datetime.fromtimestamp(min(t[1] for t in syn_connections[destination_ip]))} to {datetime.fromtimestamp(max(t[1] for t in syn_connections[destination_ip]))}")
-                print(f"Number of SYN packets: {len(syn_connections[destination_ip])}")
-                print(f"First detected at: {datetime.fromtimestamp(min(t[1] for t in syn_connections[destination_ip]))}, Last detected at: {datetime.fromtimestamp(max(t[1] for t in syn_connections[destination_ip]))}")
+
+                unique_sources = {
+                    src for src, _ in syn_connections[destination_ip]
+                }
+
+                source_ips = ", ".join(sorted(unique_sources))
+
+                generate_alert(
+                    alert_type="SYN Flood",
+                    severity="High",
+                    source_ip=source_ips,
+                    destination_ip=destination_ip,
+                    description=(
+                        f"Potential SYN flood detected. "
+                        f"Number of SYN packets: "
+                        f"{len(syn_connections[destination_ip])}. "
+                        f"Time window: {syn_flood_time_window} seconds. "
+                        f"Number of unique sources: {len(unique_sources)}."
+                    ),
+                    timestamp=timestamp
+                )
 
                 syn_flood_alerts[destination_ip] = timestamp
 
+
 def cleanup_syn_connections(timestamp):
+
     for destination_ip in list(syn_connections):
+
         syn_connections[destination_ip] = [
-            t for t in syn_connections[destination_ip] if timestamp - t[1] <= syn_flood_time_window
+            t for t in syn_connections[destination_ip]
+            if timestamp - t[1] <= syn_flood_time_window
         ]
+
         if not syn_connections[destination_ip]:
+
             del syn_connections[destination_ip]
 
     for destination_ip in list(syn_flood_alerts):
+
         if timestamp - syn_flood_alerts[destination_ip] >= syn_flood_alert_cooldown:
+
             del syn_flood_alerts[destination_ip]

@@ -1,11 +1,19 @@
+
 from scapy.all import ARP, IP, TCP
 from contextlib import redirect_stdout
 from io import StringIO
+from engine.alerts import get_alerts, clear_alerts
 from detectors.arp_spoofing import (
     detect_arp_spoofing,
     arp_table,
     arp_spoofing_alerts
 )
+
+SOURCE = "192.168.1.1"
+DESTINATION = "192.168.1.100"
+
+ORIGINAL = "aa:bb:cc:dd:ee:01"
+CONFLICT = "aa:bb:cc:dd:ee:99"
 
 
 def simulate_packet(source_ip, source_mac, destination_ip, op, timestamp):
@@ -20,189 +28,111 @@ def simulate_packet(source_ip, source_mac, destination_ip, op, timestamp):
 
     packet.time = timestamp
 
-    detect_arp_spoofing(packet)
+    with redirect_stdout(StringIO()):
+        detect_arp_spoofing(packet)
 
 
 def reset_detector():
+
     arp_table.clear()
     arp_spoofing_alerts.clear()
+    clear_alerts()
+
+
+def learn_mapping():
+
+    simulate_packet(SOURCE, ORIGINAL, DESTINATION, 2, 1000.0)
 
 
 def test_new_mapping():
 
     reset_detector()
 
-    print("\nTest 1: Learn New Mapping")
+    learn_mapping()
 
-    output = StringIO()
+    assert len(get_alerts()) == 0
+    assert arp_table == {SOURCE: ORIGINAL}
 
-    with redirect_stdout(output):
-
-        simulate_packet(
-            source_ip="192.168.1.1",
-            source_mac="aa:bb:cc:dd:ee:01",
-            destination_ip="192.168.1.100",
-            op=2,
-            timestamp=1000.0
-        )
-
-    alert_count = output.getvalue().count(
-        "ARP spoofing detected"
-    )
-
-    assert alert_count == 0
-
-    assert arp_table["192.168.1.1"] == "aa:bb:cc:dd:ee:01"
-
-    assert len(arp_table) == 1
-
-    print("Test 1 passed!")
+    print("Test 1 passed: Learn new mapping")
 
 
 def test_matching_mac():
 
     reset_detector()
 
-    print("\nTest 2: Matching MAC Address")
+    learn_mapping()
 
-    output = StringIO()
+    simulate_packet(SOURCE, ORIGINAL, DESTINATION, 2, 1001.0)
 
-    with redirect_stdout(output):
+    assert len(get_alerts()) == 0
+    assert arp_table == {SOURCE: ORIGINAL}
 
-        for i in range(2):
-
-            simulate_packet(
-                source_ip="192.168.1.1",
-                source_mac="aa:bb:cc:dd:ee:01",
-                destination_ip="192.168.1.100",
-                op=2,
-                timestamp=1000.0 + i
-            )
-
-    alert_count = output.getvalue().count(
-        "ARP spoofing detected"
-    )
-
-    assert alert_count == 0
-
-    assert len(arp_table) == 1
-
-    assert arp_table["192.168.1.1"] == "aa:bb:cc:dd:ee:01"
-
-    print("Test 2 passed!")
+    print("Test 2 passed: Matching MAC address")
 
 
 def test_conflicting_mac():
 
     reset_detector()
 
-    print("\nTest 3: Conflicting MAC Address")
+    learn_mapping()
 
-    output = StringIO()
+    simulate_packet(SOURCE, CONFLICT, DESTINATION, 2, 1005.0)
 
-    with redirect_stdout(output):
+    alerts = get_alerts()
 
-        simulate_packet(
-            source_ip="192.168.1.1",
-            source_mac="aa:bb:cc:dd:ee:01",
-            destination_ip="192.168.1.100",
-            op=2,
-            timestamp=1000.0
-        )
+    assert len(alerts) == 1
+    assert alerts[0]["alert_type"] == "ARP Spoofing"
+    assert alerts[0]["severity"] == "High"
+    assert alerts[0]["source_ip"] == SOURCE
+    assert alerts[0]["destination_ip"] == DESTINATION
 
-        simulate_packet(
-            source_ip="192.168.1.1",
-            source_mac="aa:bb:cc:dd:ee:99",
-            destination_ip="192.168.1.100",
-            op=2,
-            timestamp=1005.0
-        )
+    assert arp_spoofing_alerts[SOURCE] == 1005.0
 
-    alert_count = output.getvalue().count(
-        "ARP spoofing detected"
-    )
-
-    assert alert_count == 1
-
-    assert arp_spoofing_alerts["192.168.1.1"] == 1005.0
-
-    print("Test 3 passed!")
+    print("Test 3 passed: Conflicting MAC address")
 
 
 def test_no_arp_request():
 
     reset_detector()
 
-    print("\nTest 4: Ignore ARP Requests")
+    for i in range(2):
+        simulate_packet(
+            SOURCE, ORIGINAL, DESTINATION, 1, 1000.0 + i
+        )
 
-    output = StringIO()
-
-    with redirect_stdout(output):
-
-        for i in range(2):
-
-            simulate_packet(
-                source_ip="192.168.1.1",
-                source_mac="aa:bb:cc:dd:ee:01",
-                destination_ip="192.168.1.100",
-                op=1,
-                timestamp=1000.0 + i
-            )
-
-    alert_count = output.getvalue().count(
-        "ARP spoofing detected"
-    )
-
-    assert alert_count == 0
-
+    assert len(get_alerts()) == 0
     assert len(arp_table) == 0
-
     assert len(arp_spoofing_alerts) == 0
 
-    print("Test 4 passed!")
+    print("Test 4 passed: Ignore ARP requests")
 
 
 def test_non_arp_packet():
 
     reset_detector()
 
-    print("\nTest 5: Non-ARP Packet Testing")
+    for i in range(2):
 
-    output = StringIO()
+        packet = IP(
+            src="192.168.1.10",
+            dst=DESTINATION
+        ) / TCP(dport=443)
 
-    with redirect_stdout(output):
+        packet.time = 1000.0 + i
 
-        for i in range(2):
-
-            packet = IP(
-                src="192.168.1.100",
-                dst="192.168.1.200"
-            ) / TCP(dport=443)
-
-            packet.time = 1000.0 + i
-
+        with redirect_stdout(StringIO()):
             detect_arp_spoofing(packet)
 
-    alert_count = output.getvalue().count(
-        "ARP spoofing detected"
-    )
-
-    assert alert_count == 0
-
+    assert len(get_alerts()) == 0
     assert len(arp_table) == 0
-
     assert len(arp_spoofing_alerts) == 0
 
-    print("Test 5 passed!")
+    print("Test 5 passed: Non-ARP packets")
 
 
 def test_arp_pairs():
 
     reset_detector()
-
-    print("\nTest 6: Multiple Pairs")
-
-    output = StringIO()
 
     source_ips = [
         "192.168.1.100",
@@ -216,172 +146,73 @@ def test_arp_pairs():
         "aa:bb:cc:dd:ee:02"
     ]
 
-    with redirect_stdout(output):
+    for i in range(2):
+        for ip, mac in zip(source_ips, source_macs):
 
-        for i in range(2):
+            simulate_packet(
+                ip, mac, "192.168.1.200", 2, 1000.0 + i
+            )
 
-            for source_ip, source_mac in zip(source_ips, source_macs):
-
-                simulate_packet(
-                    source_ip=source_ip,
-                    source_mac=source_mac,
-                    destination_ip="192.168.1.200",
-                    op=2,
-                    timestamp=1000.0 + i
-                )
-
-    alert_count = output.getvalue().count(
-        "ARP spoofing detected"
-    )
-
-    assert alert_count == 0
-
+    assert len(get_alerts()) == 0
     assert len(arp_table) == 3
 
     assert arp_table == dict(zip(source_ips, source_macs))
 
-    print("Test 6 passed!")
+    print("Test 6 passed: Multiple IP-to-MAC pairs")
 
 
-def alert_cooldown_test():
-
-    reset_detector()
-
-    print("\nTest 7: Alert Cooldown")
-
-    output = StringIO()
-
-    with redirect_stdout(output):
-
-        # Establish the original IP-to-MAC mapping
-        simulate_packet(
-            source_ip="192.168.1.1",
-            source_mac="aa:bb:cc:dd:ee:01",
-            destination_ip="192.168.1.100",
-            op=2,
-            timestamp=1000.0
-        )
-
-        # Simulate 100 conflicting ARP replies
-        for i in range(100):
-
-            simulate_packet(
-                source_ip="192.168.1.1",
-                source_mac="aa:bb:cc:dd:ee:99",
-                destination_ip="192.168.1.100",
-                op=2,
-                timestamp=1005.0 + i * 0.05
-            )
-
-    alert_count = output.getvalue().count(
-        "ARP spoofing detected"
-    )
-
-    assert alert_count == 1, "Only one alert should be generated"
-
-    assert arp_spoofing_alerts["192.168.1.1"] == 1005.0
-
-    print("Test 7 passed!")
-
-
-def expired_cooldown_test():
+def test_alert_cooldown():
 
     reset_detector()
 
-    print("\nTest 8: Expired Cooldown")
+    learn_mapping()
 
-    output = StringIO()
-
-    with redirect_stdout(output):
-
-        # Establish the original IP-to-MAC mapping
+    for i in range(100):
         simulate_packet(
-            source_ip="192.168.1.1",
-            source_mac="aa:bb:cc:dd:ee:01",
-            destination_ip="192.168.1.100",
-            op=2,
-            timestamp=1000.0
+            SOURCE, CONFLICT, DESTINATION, 2, 1005.0 + i * 0.05
         )
 
-        # Generate first alert
-        simulate_packet(
-            source_ip="192.168.1.1",
-            source_mac="aa:bb:cc:dd:ee:99",
-            destination_ip="192.168.1.100",
-            op=2,
-            timestamp=1020.0
-        )
+    assert len(get_alerts()) == 1
 
-        # Conflict during cooldown
-        simulate_packet(
-            source_ip="192.168.1.1",
-            source_mac="aa:bb:cc:dd:ee:99",
-            destination_ip="192.168.1.100",
-            op=2,
-            timestamp=1070.0
-        )
-
-        # Conflict after cooldown expires
-        simulate_packet(
-            source_ip="192.168.1.1",
-            source_mac="aa:bb:cc:dd:ee:99",
-            destination_ip="192.168.1.100",
-            op=2,
-            timestamp=1085.0
-        )
-
-    alert_count = output.getvalue().count(
-        "ARP spoofing detected"
+    assert arp_spoofing_alerts[SOURCE] == 1005.0, (
+        "Cooldown timestamp should only update when an alert is generated. "
+        f"Expected 1005.0, got {arp_spoofing_alerts[SOURCE]}"
     )
 
-    assert alert_count == 2
+    print("Test 7 passed: Alert cooldown")
 
+
+def test_expired_cooldown():
+
+    reset_detector()
+
+    learn_mapping()
+
+    for timestamp in [1020.0, 1070.0, 1085.0]:
+
+        simulate_packet(
+            SOURCE, CONFLICT, DESTINATION, 2, timestamp
+        )
+
+    assert len(get_alerts()) == 2
     assert len(arp_table) == 1
+    assert arp_spoofing_alerts[SOURCE] == 1085.0
 
-    assert arp_spoofing_alerts["192.168.1.1"] == 1085.0
-
-    print("Test 8 passed!")
+    print("Test 8 passed: Expired cooldown")
 
 
 def test_original_mapping():
 
     reset_detector()
 
-    print("\nTest 9: Preserve Original Mapping")
+    learn_mapping()
 
-    output = StringIO()
+    simulate_packet(SOURCE, CONFLICT, DESTINATION, 2, 1020.0)
 
-    with redirect_stdout(output):
+    assert len(get_alerts()) == 1
+    assert arp_table == {SOURCE: ORIGINAL}
 
-        # Establish the original IP-to-MAC mapping
-        simulate_packet(
-            source_ip="192.168.1.1",
-            source_mac="aa:bb:cc:dd:ee:01",
-            destination_ip="192.168.1.100",
-            op=2,
-            timestamp=1000.0
-        )
-
-        # Simulate a conflicting MAC address
-        simulate_packet(
-            source_ip="192.168.1.1",
-            source_mac="aa:bb:cc:dd:ee:99",
-            destination_ip="192.168.1.100",
-            op=2,
-            timestamp=1020.0
-        )
-
-    alert_count = output.getvalue().count(
-        "ARP spoofing detected"
-    )
-
-    assert alert_count == 1
-
-    assert arp_table["192.168.1.1"] == "aa:bb:cc:dd:ee:01"
-
-    assert len(arp_table) == 1
-
-    print("Test 9 passed!")
+    print("Test 9 passed: Preserve original mapping")
 
 
 if __name__ == "__main__":
@@ -392,8 +223,8 @@ if __name__ == "__main__":
     test_no_arp_request()
     test_non_arp_packet()
     test_arp_pairs()
-    alert_cooldown_test()
-    expired_cooldown_test()
+    test_alert_cooldown()
+    test_expired_cooldown()
     test_original_mapping()
 
     print("\nAll 9 ARP spoofing tests passed!")
