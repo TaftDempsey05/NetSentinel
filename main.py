@@ -7,6 +7,7 @@ from detectors.syn_flood import detect_syn_flood
 from detectors.arp_spoofing import detect_arp_spoofing
 from detectors.icmp_flood import detect_icmp_flood
 from detectors.dns_anomaly import detect_dns_anomaly
+from engine.alerts import enable_database_logging
 
 #Scan for networking protocols and report back the results.
 def analyze_packet(packet):
@@ -61,6 +62,9 @@ def analyze_packet(packet):
 
 
 def main():
+
+    enable_database_logging()
+    
     print("Here are the packet sniffing results:")
     print("Press Ctrl+C to stop sniffing.")
     sniff(prn=analyze_packet, count=10, store=False)

@@ -1,6 +1,9 @@
 from datetime import datetime
+from database.storage import initialize_database, save_alert
 
 alert_history = []
+
+database_logging_enabled = False
 
 
 def generate_alert(
@@ -20,6 +23,10 @@ def generate_alert(
         "description": description,
         "timestamp": timestamp
     }
+
+    if database_logging_enabled:
+
+        save_alert(alert)
 
     alert_history.append(alert)
 
@@ -46,3 +53,13 @@ def get_alerts():
 def clear_alerts():
 
     alert_history.clear()
+
+def enable_database_logging():
+
+    global database_logging_enabled
+
+    initialize_database()
+
+    database_logging_enabled = True
+
+
