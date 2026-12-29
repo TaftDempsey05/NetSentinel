@@ -202,6 +202,30 @@ def get_top_source_ips(limit=5):
 
     return alerts 
 
+def get_top_destination_ips(limit=5):
+
+    connection = sqlite3.connect(DB_PATH)
+    connection.row_factory = sqlite3.Row
+
+    cursor = connection.cursor()
+
+    cursor.execute("""
+        SELECT destination_ip, COUNT(*) AS count
+        FROM alerts
+        GROUP BY destination_ip
+        ORDER BY count DESC
+        LIMIT ?;
+    """, (limit,))
+
+    rows = cursor.fetchall()
+
+    alerts = [dict(row) for row in rows]
+
+    connection.close()
+
+    return alerts 
+
+
 
 
 

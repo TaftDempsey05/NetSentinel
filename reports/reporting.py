@@ -8,18 +8,20 @@ from database.storage import (
     get_total_alert_count,
     get_alert_counts_by_severity,
     get_alert_counts_by_type,
-    get_top_source_ips
+    get_top_source_ips,
+    get_top_destination_ips
 )
 
 
 def generate_security_summary():
 
     summary = {
-        "generated_at": datetime.now().isoformat(),
+        "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "total_alerts": get_total_alert_count(),
         "alert_counts_by_severity": get_alert_counts_by_severity(),
         "alert_counts_by_type": get_alert_counts_by_type(),
-        "top_source_ips": get_top_source_ips()
+        "top_source_ips": get_top_source_ips(),
+        "top_destination_ips": get_top_destination_ips()
     }
 
     return summary
@@ -48,6 +50,11 @@ def print_security_report():
 
     for source in summary["top_source_ips"]:
         print(f"{source['source_ip']}: {source['count']} alerts")
+
+    print("\nTop Destination IPs")
+
+    for destination in summary["top_destination_ips"]:
+        print(f"{destination['destination_ip']}: {destination['count']} alerts")
 
     print("\n=================================================")
 

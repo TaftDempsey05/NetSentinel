@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>NetSentinel GUI</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+    <meta http-equiv="refresh" content="10">
+    <a href="{{ url_for('download_alerts') }}" class="download-button">
+    Download Alerts (CSV)
+    </a>
+
+</head>
+<body>
+
+    <h1>NetSentinel</h1>
+    <p>Network Intrusion Detection System</p>
+    <p class="update-status">
+    Last Updated: {{ summary.generated_at }}
+    </p>
+
+    <div class="stats-container">
+
+        <div class="stat-card">
+            <h3>Total Alerts</h3>
+            <h2>{{ summary.total_alerts }}</h2>
+        </div>
+
+        <div class="stat-card high">
+            <h3>High Severity</h3>
+            <h2>{{ summary.alert_counts_by_severity.get("High", 0) }}</h2>
+        </div>
+
+        <div class="stat-card medium">
+            <h3>Medium Severity</h3>
+            <h2>{{ summary.alert_counts_by_severity.get("Medium", 0) }}</h2>
+        </div>
+
+        <div class="stat-card low">
+            <h3>Low Severity</h3>
+            <h2>{{ summary.alert_counts_by_severity.get("Low", 0) }}</h2>
+        </div>
+
+    </div>
+
+    <div class="charts-container">
+
+        <section class="panel">
+            <h2>Severity Distribution</h2>
+            <canvas id="severityChart"></canvas>
+        </section>
+
+        <section class="panel">
+            <h2>Alert Frequency by Type</h2>
+            <canvas id="typeChart"></canvas>
+        </section>
+
+    </div>
+
+    <section class="panel">
+
+        <h2>Alerts By Type</h2>
+
+        {% for alert_type, count in summary.alert_counts_by_type.items() %}
+
+            <p>{{ alert_type }}: {{ count }}</p>
+
+        {% endfor %}
+
+    </section>
+
+    <section class="panel">
+
+        <h2>Top Source IPs</h2>
+
+        {% for source in summary.top_source_ips %}
+
+            <p>{{ source['source_ip'] }}: {{ source['count'] }}</p>
+
+        {% endfor %}
+
+    </section>
+
+    <section class="panel">
+
+        <h2>Top Destination IPs</h2>
+
+        {% for destination in summary.top_destination_ips %}
+
+            <p>{{ destination['destination_ip'] }}: {{ destination['count'] }}</p>
+
+        {% endfor %}
+
+    </section>
+
+    <form method="GET" class="filter-form">
+
+    <select name="severity">
+        <option value="">All Severities</option>
+
+        {% for level in ["High", "Medium", "Low"] %}
+            <option value="{{ level }}"
+                {% if severity == level %}selected{% endif %}>
+                {{ level }}
+            </option>
+        {% endfor %}
+    </select>
+
+    <select name="alert_type">
+        <option value="">All Alert Types</option>
+
+        {% for type in summary.alert_counts_by_type %}
+            <option value="{{ type }}"
+                {% if alert_type == type %}selected{% endif %}>
+                {{ type }}
+            </option>
+        {% endfor %}
+    </select>
+
+    <input type="text" name="source_ip"
+           placeholder="Search Source IP"
+           value="{{ source_ip }}">
+        
+    <input type="text" name="destination_ip"
+           placeholder="Search Destination IP"
+           value="{{ destination_ip }}"> 
+        
+
+            
+
+
+    <button type="submit">Filter Alerts</button>
+
+    <a href="{{ url_for('dashboard') }}">Reset</a>
+
+    </form>
+
+    <section class="panel">
+
+    <h2>Security Alerts</h2>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Alert Type</th>
+                <th>Severity</th>
+                <th>Source IP</th>
+                <th>Destination IP</th>
+                <th>Description</th>
+                <th>Timestamp</th>
+            </tr>
+        </thead>
+
+        <tbody>
+
+            {% for alert in alerts %}
+
+                <tr>
+                    <td>{{ alert.alert_type }}</td>
+
+                    <td>{{ alert.severity }}</td>
+
+                    <td>{{ alert.source_ip }}</td>
+
+                    <td>{{ alert.destination_ip }}</td>
+
+                    <td>{{ alert.description }}</td>
+
+                    <td>{{ alert.timestamp }} </td>
+
+                </tr>
+
+            {% endfor %}
+
+        </tbody>
+    </table>
+
+    </section>
+
+<script>
+
+    const severityData = {{ summary.alert_counts_by_severity | tojson }};
+    const typeData = {{ summary.alert_counts_by_type | tojson }};
+
+    Chart.defaults.color = "#f1f5f9";
+
+    new Chart(document.getElementById("severityChart"), {
+        type: "doughnut",
+        data: {
+            labels: ["High", "Medium", "Low"],
+            datasets: [{
+                data: [
+                    severityData.High || 0,
+                    severityData.Medium || 0,
+                    severityData.Low || 0
+                ],
+                backgroundColor: [
+                    "#ef4444",
+                    "#f59e0b",
+                    "#22c55e"
+                ]
+            }]
+        }
+    });
+
+    new Chart(document.getElementById("typeChart"), {
+        type: "bar",
+        data: {
+            labels: Object.keys(typeData),
+            datasets: [{
+                label: "Alert Count",
+                data: Object.values(typeData),
+                backgroundColor: "#38bdf8"
+            }]
+        },
+        options: {
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    ticks: {
+                        precision: 0
+                    }
+                }
+            }
+        }
+    });
+
+</script>
+</body>
+</html>
